@@ -97,11 +97,19 @@
     });
     (week.studyBlocks || []).forEach(function (block) {
       if (block.day === dayName) {
+        var timeLabel = "";
+        if (block.start && block.end) {
+          timeLabel = block.start + "–" + block.end;
+        } else if (block.start) {
+          timeLabel = block.start;
+        }
+        var detail = block.type || "";
+        if (/^notes$/i.test(detail.trim())) detail = "";
         events.push({
           kind: "study",
-          time: (block.start || "") + (block.end ? "–" + block.end : ""),
+          time: timeLabel,
           title: block.focus || "Study",
-          detail: block.type || "",
+          detail: detail,
           href: block.href || ""
         });
       }
@@ -198,13 +206,34 @@
   function renderAssumptions() {
     var el = document.getElementById("tt-assumptions");
     if (!el) return;
-    var a = data.assumptions;
-    el.innerHTML =
-      "<li><strong>Weekdays:</strong> study after " + a.weekdayStudyAfter +
-      " (default " + a.weekdayDefaultBlocks.map(function (b) { return b.start + "–" + b.end; }).join(", ") + ")</li>" +
-      "<li><strong>Weekends:</strong> study after " + a.weekendStudyAfter +
-      " (default " + a.weekendDefaultBlocks.map(function (b) { return b.start + "–" + b.end; }).join(" and ") + ")</li>" +
-      "<li>" + a.notes + "</li>";
+    var a = data.assumptions || {};
+    if (a.rules && a.rules.length) {
+      el.innerHTML = a.rules.map(function (rule) {
+        return "<li>" + escapeHtml(rule) + "</li>";
+      }).join("");
+      return;
+    }
+    var parts = [];
+    if (a.weekdayStudyAfter) {
+      parts.push(
+        "<li><strong>Weekdays:</strong> study after " + escapeHtml(a.weekdayStudyAfter) +
+        (a.weekdayDefaultBlocks && a.weekdayDefaultBlocks.length
+          ? " (default " + a.weekdayDefaultBlocks.map(function (b) { return b.start + "–" + b.end; }).join(", ") + ")"
+          : "") +
+        "</li>"
+      );
+    }
+    if (a.weekendStudyAfter) {
+      parts.push(
+        "<li><strong>Weekends:</strong> study after " + escapeHtml(a.weekendStudyAfter) +
+        (a.weekendDefaultBlocks && a.weekendDefaultBlocks.length
+          ? " (default " + a.weekendDefaultBlocks.map(function (b) { return b.start + "–" + b.end; }).join(" and ") + ")"
+          : "") +
+        "</li>"
+      );
+    }
+    if (a.notes) parts.push("<li>" + escapeHtml(a.notes) + "</li>");
+    el.innerHTML = parts.join("") || "<li>No scheduling rules listed.</li>";
   }
 
   function renderGoals() {
@@ -461,8 +490,8 @@
       "School lectures this week:",
       lectureText.trim() || "(none listed — treat as a free study week)",
       "",
-      "Use the site assumptions: weekday study after 8pm, weekend study after 12pm.",
-      "Update site/js/timetable-data.js, regenerate the week’s studyBlocks around the lectures,",
+      "This is a day-by-day topic guide (no clock times). Keep studyBlocks without start/end times.",
+      "Update site/js/timetable-data.js, regenerate that week’s study topics around the lectures,",
       "and deploy to GitHub Pages when done."
     ].join("\n");
   }
