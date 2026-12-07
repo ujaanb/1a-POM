@@ -9,12 +9,45 @@
   }
 
   var DRAFT_KEY = "pom-timetable-week-draft";
+  var PROGRESS_KEY = "pom-timetable-goal-progress";
   var DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   var DAY_FULL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   var MONTHS = [
     "January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December"
   ];
+  var progressMap = loadProgress();
+
+  function loadProgress() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "{}");
+      return raw && typeof raw === "object" ? raw : {};
+    } catch (err) {
+      return {};
+    }
+  }
+
+  function saveProgress() {
+    try {
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify(progressMap));
+    } catch (err) {
+      /* storage blocked */
+    }
+  }
+
+  function effectiveStatus(goal) {
+    if (!goal) return "pending";
+    if (Object.prototype.hasOwnProperty.call(progressMap, goal.id)) {
+      return progressMap[goal.id] ? "done" : "pending";
+    }
+    return goal.status || "pending";
+  }
+
+  function statusLabel(status) {
+    if (status === "done") return "completed";
+    if (status === "in-progress") return "in progress";
+    return "pending";
+  }
 
   function parseISO(iso) {
     var parts = iso.split("-").map(Number);
@@ -71,9 +104,15 @@
 
   function goalStats() {
     var goals = data.goals || [];
-    var done = goals.filter(function (g) { return g.status === "done"; }).length;
-    var active = goals.filter(function (g) { return g.status === "in-progress"; }).length;
-    var pending = goals.filter(function (g) { return g.status === "pending"; }).length;
+    var done = 0;
+    var active = 0;
+    var pending = 0;
+    goals.forEach(function (g) {
+      var status = effectiveStatus(g);
+      if (status === "done") done += 1;
+      else if (status === "in-progress") active += 1;
+      else pending += 1;
+    });
     return { total: goals.length, done: done, active: active, pending: pending };
   }
 
@@ -236,10 +275,19 @@
     el.innerHTML = parts.join("") || "<li>No scheduling rules listed.</li>";
   }
 
+  function updateGoalsSummary() {
+    var summary = document.getElementById("tt-goals-summary");
+    if (!summary) return;
+    var stats = goalStats();
+    summary.textContent =
+      stats.done + " / " + stats.total + " completed";
+  }
+
   function renderGoals() {
     var el = document.getElementById("tt-goals");
     if (!el) return;
     var goals = data.goals || [];
+    updateGoalsSummary();
 
     if (!goals.length) {
       el.innerHTML =
@@ -252,19 +300,35 @@
 
     var html = '<ul class="tt-goal-list">';
     goals.forEach(function (g) {
-      var status = g.status || "pending";
+      var status = effectiveStatus(g);
+      var done = status === "done";
       var link = g.href
-        ? '<a href="' + g.href + '">' + (g.name || g.id) + "</a>"
-        : (g.name || g.id);
+        ? '<a href="' + g.href + '">' + escapeHtml(g.name || g.id) + "</a>"
+        : escapeHtml(g.name || g.id);
       html +=
-        '<li class="tt-goal tt-goal-' + status + '">' +
-        '<span class="tt-goal-status">' + status.replace("-", " ") + "</span>" +
+        '<li class="tt-goal tt-goal-' + status + '" data-goal-id="' + escapeHtml(g.id) + '">' +
+        '<label class="tt-goal-check">' +
+        '<input type="checkbox" class="tt-goal-toggle" data-goal-id="' + escapeHtml(g.id) + '"' +
+        (done ? " checked" : "") + ' />' +
+        '<span class="tt-goal-status">' + statusLabel(status) + "</span>" +
+        "</label>" +
         '<span class="tt-goal-name">' + link + "</span>" +
-        (g.topic ? '<span class="tt-goal-topic">' + g.topic + "</span>" : "") +
+        (g.topic ? '<span class="tt-goal-topic">' + escapeHtml(g.topic) + "</span>" : "") +
         "</li>";
     });
     html += "</ul>";
     el.innerHTML = html;
+
+    el.querySelectorAll(".tt-goal-toggle").forEach(function (input) {
+      input.addEventListener("change", function () {
+        var id = input.getAttribute("data-goal-id");
+        if (!id) return;
+        progressMap[id] = !!input.checked;
+        saveProgress();
+        renderHero();
+        renderGoals();
+      });
+    });
   }
 
   function renderWeekNav(monday) {
